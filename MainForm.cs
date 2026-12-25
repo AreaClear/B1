@@ -11,8 +11,8 @@ public sealed partial class MainForm : Form
     private const string Version = "v2.2.0";
 
     // page indexes
-    private const int PgHome = 0, PgHardware = 1, PgCleanup = 2, PgSettings = 3, PgMonitor = 4, PgReport = 5, PgStartup = 6;
-    private const int PageCount = 7;
+    private const int PgHome = 0, PgHardware = 1, PgCleanup = 2, PgSettings = 3, PgMonitor = 4, PgReport = 5, PgStartup = 6, PgAim = 7;
+    private const int PageCount = 8;
 
     private readonly AppSettings settings = AppSettings.Load();
     private readonly System.Windows.Forms.Timer monitor = new() { Interval = 1500 };
@@ -146,6 +146,7 @@ public sealed partial class MainForm : Form
         BuildHardware();
         BuildCleanup();
         BuildMonitor();
+        BuildAimLab();
         BuildReport();
         BuildStartup();
         BuildSettings();
@@ -355,9 +356,9 @@ public sealed partial class MainForm : Form
         close.Danger = false;
     }
 
-    private static readonly string[] NavIcons = { "home", "hardware", "cleanup", "settings", "monitor", "report", "startup" };
-    private static readonly string[] NavNames = { "Home", "Hardware", "Cleanup", "Settings", "Monitor", "Report", "Startup" };
-    private static readonly int[] NavOrder = { PgHome, PgHardware, PgMonitor, PgCleanup, PgStartup, PgReport, PgSettings };
+   private static readonly string[] NavIcons = { "home", "hardware", "cleanup", "settings", "monitor", "report", "startup", "aim" };
+    private static readonly string[] NavNames = { "Home", "Hardware", "Cleanup", "Settings", "Monitor", "Report", "Startup", "AimLab" };
+    private static readonly int[] NavOrder = { PgHome, PgHardware, PgMonitor, PgAim, PgCleanup, PgStartup, PgReport, PgSettings };
 
     private void BuildNav()
     {
@@ -580,6 +581,7 @@ public sealed partial class MainForm : Form
         monitor.Stop();
         autoTimer.Stop();
         fps.Dispose();
+        DisposeAim();
 
         if (!settings.KeepBoostOnClose) engine.RestoreAll();
         settings.Save();
