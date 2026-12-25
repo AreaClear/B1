@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "dgSpecHash": "cYR3JtmJ4qQ=",
+  "success": true,
+  "projectFilePath": "E:\\My Projects\\1x\\ZuFeiLb-Prox-main\\ZufeiBooster.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\inuub\\.nuget\\packages\\system.configuration.configurationmanager\\8.0.0\\system.configuration.configurationmanager.8.0.0.nupkg.sha512",
+    "C:\\Users\\inuub\\.nuget\\packages\\system.diagnostics.eventlog\\8.0.0\\system.diagnostics.eventlog.8.0.0.nupkg.sha512",
+    "C:\\Users\\inuub\\.nuget\\packages\\system.diagnostics.performancecounter\\8.0.0\\system.diagnostics.performancecounter.8.0.0.nupkg.sha512",
+    "C:\\Users\\inuub\\.nuget\\packages\\system.security.cryptography.protecteddata\\8.0.0\\system.security.cryptography.protecteddata.8.0.0.nupkg.sha512"
+  ],
+  "logs": []
+}

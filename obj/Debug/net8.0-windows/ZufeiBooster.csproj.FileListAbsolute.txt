@@ -1,0 +1,15 @@
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.GeneratedMSBuildEditorConfig.editorconfig
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.AssemblyInfoInputs.cache
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.AssemblyInfo.cs
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.csproj.CoreCompileInputs.cache
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\Tools\fps.js
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\ZufeiBooster.exe
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\ZufeiBooster.deps.json
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\ZufeiBooster.runtimeconfig.json
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\ZufeiBooster.dll
+E:\My Projects\1x\ZuFeiLb-Prox-main\bin\Debug\net8.0-windows\ZufeiBooster.pdb
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.dll
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\refint\ZufeiBooster.dll
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.pdb
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ZufeiBooster.genruntimeconfig.cache
+E:\My Projects\1x\ZuFeiLb-Prox-main\obj\Debug\net8.0-windows\ref\ZufeiBooster.dll
