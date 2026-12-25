@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 
 namespace ZufeiBooster;
@@ -653,6 +653,19 @@ internal static class Icons
                     P(13.5f, 2), P(5, 13.5f), P(11, 13.5f), P(9.5f, 22), P(19, 9.5f), P(13, 9.5f)
                 });
                 break;
+
+            case "aim":
+            {
+                var c1 = P(3, 3);
+                g.DrawEllipse(pen, c1.X, c1.Y, 18 * u, 18 * u);
+                g.DrawLine(pen, P(12, 1), P(12, 6));
+                g.DrawLine(pen, P(12, 18), P(12, 23));
+                g.DrawLine(pen, P(1, 12), P(6, 12));
+                g.DrawLine(pen, P(18, 12), P(23, 12));
+                var c2 = P(11, 11);
+                g.FillEllipse(br, c2.X, c2.Y, 2 * u, 2 * u);
+                break;
+            }
 
             case "arrow":
                 g.DrawLine(pen, P(4, 12), P(19, 12));
