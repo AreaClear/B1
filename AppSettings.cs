@@ -21,6 +21,32 @@ internal sealed class AppSettings
     public int FakeFpsOffX { get; set; } = 14;
     public int FakeFpsOffY { get; set; } = 40;
 
+    public bool AimAssist { get; set; } = false;
+    public int AimStrength { get; set; } = 45;
+    public int AimDeadzone { get; set; } = 3;
+    public int AimMaxStep { get; set; } = 28;
+    public int AimFov { get; set; } = 200;
+    public int AimHz { get; set; } = 45;
+    public double AimGain { get; set; } = 0.55;
+    public double AimHeadMul { get; set; } = 0.75;
+    public int AimKeyVk { get; set; } = 0x12;
+    public string AimMode { get; set; } = "Assist";
+    public bool AimRecoil { get; set; } = false;
+    public int AimRecoilStrength { get; set; } = 70;
+    public string AimWeapon { get; set; } = "AR";
+    public bool AimCrosshair { get; set; } = false;
+    public string AimCrossStyle { get; set; } = "Cross";
+    public int AimCrossSize { get; set; } = 14;
+    public int AimCrossGap { get; set; } = 5;
+    public int AimCrossThick { get; set; } = 2;
+    public string AimCrossColor { get; set; } = "Green";
+    public int AimCrossOpacity { get; set; } = 80;
+    public int AimCrossOffX { get; set; } = 0;
+    public int AimCrossOffY { get; set; } = 0;
+    public int AimDpi { get; set; } = 800;
+    public int AimCm360 { get; set; } = 25;
+    public int AimK { get; set; } = 2000000;
+
     public void AddLog(string message)
     {
         ChangeLog.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}");
