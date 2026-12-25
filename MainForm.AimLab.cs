@@ -16,6 +16,7 @@ public sealed partial class MainForm
     private readonly List<PillButton> aimTabButtons = new();
     private readonly List<PillButton> aimWeaponChips = new();
     private readonly System.Windows.Forms.Timer aimUi = new() { Interval = 400 };
+    private bool aimUiWired;
 
     private AimEngine Aim => aim ??= new AimEngine(settings);
 
@@ -55,7 +56,11 @@ public sealed partial class MainForm
 
         ShowAimTab(0);
 
-        aimUi.Tick += (_, _) => PumpAim();
+        if (!aimUiWired)
+        {
+            aimUiWired = true;
+            aimUi.Tick += (_, _) => PumpAim();
+        }
         aimUi.Start();
 
         if (settings.AimAssist || settings.AimRecoil || settings.AimCrosshair) Aim.Start();
