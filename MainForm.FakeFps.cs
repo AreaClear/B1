@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using ZufeiBooster.Overlay;
 
 namespace ZufeiBooster;
@@ -64,7 +64,7 @@ public sealed partial class MainForm
         fakeWatch.Tick += (_, _) => WatchFake();
         fakeWatch.Start();
 
-        FormClosed += (_, _) =>
+        FormClosed += async (_, _) =>
         {
             fakeWatch.Stop();
             fakeOverlay?.Close();
