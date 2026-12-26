@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using ZufeiBooster.AimLab;
 using ZufeiBooster.Overlay;
 
@@ -9,6 +10,7 @@ public sealed partial class MainForm
     private AimEngine? aim;
     private AimPreview? aimPreview;
     private CrosshairForm? aimCross;
+    private Panel? aimCrossPreview;
     private Label? aimStatus, aimDrillStats;
     private Toggle? aimMaster;
     private readonly List<HealthCheck> aimHealth = new();
@@ -25,7 +27,7 @@ public sealed partial class MainForm
     {
         var p = NewPage(PgAim, "AimLab", "Head tracking, recoil and crosshair");
 
-        string[] names = { "TUNE", "ASSIST", "RECOIL", "TEST" };
+        string[] names = { "TUNE", "ASSIST", "RECOIL", "CROSS", "TEST" };
         aimTabs = new Panel[names.Length];
         aimTabButtons.Clear();
 
@@ -59,7 +61,8 @@ public sealed partial class MainForm
         BuildAimTune(aimTabs[0]);
         BuildAimAssist(aimTabs[1]);
         BuildAimRecoil(aimTabs[2]);
-        BuildAimTest(aimTabs[3]);
+        BuildAimCross(aimTabs[3]);
+        BuildAimTest(aimTabs[4]);
 
         ShowAimTab(0);
 
@@ -83,6 +86,8 @@ public sealed partial class MainForm
             aimTabButtons[i].Invalidate();
         }
     }
+
+    // ---------------- TUNE ----------------
 
     private void BuildAimTune(Control t)
     {
@@ -154,6 +159,8 @@ public sealed partial class MainForm
         return (int)Math.Clamp(Math.Round(s * mul), 0, 200);
     }
 
+    // ---------------- ASSIST ----------------
+
     private void BuildAimAssist(Control t)
     {
         aimPreview = new AimPreview(Aim);
@@ -211,6 +218,25 @@ public sealed partial class MainForm
         }
 
         B(t, "Calibrate gain", 250, 228, 140, 30, ShowGainHelp);
+
+        L(t, "Aim key (hold to pull)", 250, 268, 200, 18, 8, Theme.Muted);
+
+        string[] keys = { "Alt", "Ctrl", "Shift", "M4", "M5" };
+        int[] codes = { 0x12, 0x11, 0x10, 0x05, 0x06 };
+        for (int i = 0; i < keys.Length; i++)
+        {
+            string label = keys[i];
+            int code = codes[i];
+            var b = new PillButton
+            {
+                Text = label,
+                Location = new Point(430 + i * 62, 264),
+                Size = new Size(56, 26),
+                Selected = settings.AimKeyVk == code
+            };
+            b.Click += (_, _) => SetAimKey(t, code);
+            t.Controls.Add(b);
+        }
     }
 
     private void SetAimMode(Control t, string mode)
@@ -227,6 +253,29 @@ public sealed partial class MainForm
         }
     }
 
+    private void SetAimKey(Control t, int code)
+    {
+        settings.AimKeyVk = code;
+        settings.Save();
+
+        foreach (Control c in t.Controls)
+        {
+            if (c is not PillButton pb) continue;
+            if (pb.Text != "Alt" && pb.Text != "Ctrl" && pb.Text != "Shift" && pb.Text != "M4" && pb.Text != "M5") continue;
+            pb.Selected = KeyCode(pb.Text) == code;
+            pb.Invalidate();
+        }
+    }
+
+    private static int KeyCode(string label)
+    {
+        if (label == "Ctrl") return 0x11;
+        if (label == "Shift") return 0x10;
+        if (label == "M4") return 0x05;
+        if (label == "M5") return 0x06;
+        return 0x12;
+    }
+
     private void ShowGainHelp()
     {
         string text =
@@ -237,6 +286,8 @@ public sealed partial class MainForm
 
         MessageBox.Show(text, "Gain calibration", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
+
+    // ---------------- RECOIL ----------------
 
     private void BuildAimRecoil(Control t)
     {
@@ -299,6 +350,178 @@ public sealed partial class MainForm
         }
     }
 
+    // ---------------- CROSS ----------------
+
+    private void BuildAimCross(Control t)
+    {
+        var prev = new Panel
+        {
+            Location = new Point(30, 8),
+            Size = new Size(200, 200),
+            BackColor = Theme.Bg
+        };
+        prev.Paint += (_, e) => PaintCrossPreview(e.Graphics, prev.ClientSize);
+        t.Controls.Add(prev);
+        aimCrossPreview = prev;
+
+        L(t, "Crosshair overlay", 250, 14, 200, 18, 9.5f, Theme.Text, true);
+        L(t, "Sits on the emulator, click-through", 250, 32, 240, 16, 7.5f, Theme.Muted);
+
+        var on = new Toggle
+        {
+            Location = new Point(250, 52),
+            Size = new Size(44, 22),
+            Checked = settings.AimCrosshair
+        };
+        on.CheckedChanged += (_, _) =>
+        {
+            settings.AimCrosshair = on.Checked;
+            settings.Save();
+            RefreshAimCross();
+            if (aimCrossPreview != null && !aimCrossPreview.IsDisposed) aimCrossPreview.Invalidate();
+        };
+        t.Controls.Add(on);
+        L(t, "Show", 300, 54, 120, 18, 8.5f, Theme.Muted);
+
+        L(t, "Style", 250, 88, 46, 18, 8, Theme.Muted);
+        string[] styles = { "Cross", "Dot", "Circle", "T" };
+        for (int i = 0; i < styles.Length; i++)
+        {
+            string st = styles[i];
+            var b = new PillButton
+            {
+                Text = st,
+                Location = new Point(250 + i * 60, 106),
+                Size = new Size(56, 24),
+                Selected = settings.AimCrossStyle == st
+            };
+            b.Click += (_, _) => SetCross(t, true, st);
+            t.Controls.Add(b);
+        }
+
+        L(t, "Colour", 500, 88, 60, 18, 8, Theme.Muted);
+        string[] cols = { "Green", "Red", "Cyan", "White", "Yellow" };
+        for (int i = 0; i < cols.Length; i++)
+        {
+            string cl = cols[i];
+            var sw = new Swatch
+            {
+                Tint = CrossTint(cl),
+                Tag = cl,
+                Selected = settings.AimCrossColor == cl,
+                Location = new Point(500 + i * 34, 100),
+                Size = new Size(30, 30)
+            };
+            sw.Click += (_, _) => SetCross(t, false, cl);
+            t.Controls.Add(sw);
+        }
+
+        Stepper(t, 250, 140, "Size", () => settings.AimCrossSize, v => settings.AimCrossSize = v, 4, 60, 2);
+        Stepper(t, 480, 140, "Gap", () => settings.AimCrossGap, v => settings.AimCrossGap = v, 0, 30, 1);
+        Stepper(t, 250, 170, "Thickness", () => settings.AimCrossThick, v => settings.AimCrossThick = v, 1, 8, 1);
+        Stepper(t, 480, 170, "Opacity %", () => settings.AimCrossOpacity, v => settings.AimCrossOpacity = v, 20, 100, 10);
+
+        L(t, "Position", 250, 204, 100, 18, 8, Theme.Muted);
+        B(t, "<", 250, 222, 26, 24, () => NudgeCross(-4, 0));
+        B(t, "^", 280, 222, 26, 24, () => NudgeCross(0, -4));
+        B(t, "v", 310, 222, 26, 24, () => NudgeCross(0, 4));
+        B(t, ">", 340, 222, 26, 24, () => NudgeCross(4, 0));
+        B(t, "Reset", 374, 222, 70, 24, () => NudgeCross(-settings.AimCrossOffX, -settings.AimCrossOffY));
+
+        L(t, "If the emulator HUD pushes the aim point off centre, nudge it back.",
+            250, 254, 460, 20, 7.5f, Theme.Muted);
+        L(t, "Keep thickness 2 and opacity 80 for a clean dot.",
+            250, 274, 460, 20, 7.5f, Theme.Muted);
+    }
+
+    private static Color CrossTint(string name)
+    {
+        if (name == "Red") return Color.FromArgb(235, 80, 95);
+        if (name == "Cyan") return Color.FromArgb(80, 225, 245);
+        if (name == "White") return Color.White;
+        if (name == "Yellow") return Color.FromArgb(250, 220, 90);
+        return Color.FromArgb(80, 220, 140);
+    }
+
+    private void SetCross(Control t, bool style, string value)
+    {
+        if (style) settings.AimCrossStyle = value;
+        else settings.AimCrossColor = value;
+        settings.Save();
+
+        foreach (Control c in t.Controls)
+        {
+            if (c is PillButton pb && IsStyle(pb.Text))
+            {
+                pb.Selected = pb.Text == settings.AimCrossStyle;
+                pb.Invalidate();
+            }
+            if (c is Swatch sw && sw.Tag is string name)
+            {
+                sw.Selected = name == settings.AimCrossColor;
+                sw.Invalidate();
+            }
+        }
+
+        if (aimCrossPreview != null && !aimCrossPreview.IsDisposed) aimCrossPreview.Invalidate();
+    }
+
+    private static bool IsStyle(string text)
+    {
+        return text == "Cross" || text == "Dot" || text == "Circle" || text == "T";
+    }
+
+    private void NudgeCross(int dx, int dy)
+    {
+        settings.AimCrossOffX = Math.Clamp(settings.AimCrossOffX + dx, -200, 200);
+        settings.AimCrossOffY = Math.Clamp(settings.AimCrossOffY + dy, -200, 200);
+        settings.Save();
+        if (aimCrossPreview != null && !aimCrossPreview.IsDisposed) aimCrossPreview.Invalidate();
+    }
+
+    private void PaintCrossPreview(Graphics g, Size size)
+    {
+        g.Clear(Theme.Bg);
+
+        using (var grid = new Pen(Color.FromArgb(38, Theme.Border)))
+        {
+            for (int x = 0; x < size.Width; x += 25) g.DrawLine(grid, x, 0, x, size.Height);
+            for (int y = 0; y < size.Height; y += 25) g.DrawLine(grid, 0, y, size.Width, y);
+        }
+
+        using (var border = new Pen(Theme.Border))
+            g.DrawRectangle(border, 0, 0, size.Width - 1, size.Height - 1);
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        float cx = size.Width / 2f + settings.AimCrossOffX * 0.6f;
+        float cy = size.Height / 2f + settings.AimCrossOffY * 0.6f;
+
+        Color c = CrossTint(settings.AimCrossColor);
+        c = Color.FromArgb(Math.Clamp(settings.AimCrossOpacity, 20, 100) * 255 / 100, c);
+
+        int thick = Math.Max(1, settings.AimCrossThick);
+        int sz = Math.Clamp(settings.AimCrossSize, 4, 60);
+        int gap = Math.Clamp(settings.AimCrossGap, 0, 30);
+
+        using var pen = new Pen(c, thick);
+
+        if (settings.AimCrossStyle == "Dot")
+        {
+            using var b = new SolidBrush(c);
+            g.FillEllipse(b, cx - thick, cy - thick, thick * 2, thick * 2);
+            return;
+        }
+
+        g.DrawLine(pen, cx - gap - sz, cy, cx - gap, cy);
+        g.DrawLine(pen, cx + gap, cy, cx + gap + sz, cy);
+        g.DrawLine(pen, cx, cy - gap - sz, cx, cy - gap);
+        if (settings.AimCrossStyle != "T") g.DrawLine(pen, cx, cy + gap, cx, cy + gap + sz);
+        if (settings.AimCrossStyle == "Circle") g.DrawEllipse(pen, cx - sz / 2f, cy - sz / 2f, sz, sz);
+    }
+
+    // ---------------- TEST ----------------
+
     private void BuildAimTest(Control t)
     {
         var drill = new AimDrill
@@ -332,6 +555,8 @@ public sealed partial class MainForm
         if (aimRuns.Count > 5) aimRuns.RemoveAt(aimRuns.Count - 1);
         if (aimDrillStats != null && !aimDrillStats.IsDisposed) aimDrillStats.Text = string.Join("\n", aimRuns);
     }
+
+    // ---------------- live pump ----------------
 
     private void PumpAim()
     {
@@ -407,6 +632,8 @@ public sealed partial class MainForm
         set(Math.Clamp(get() + delta, min, max));
         val.Text = get().ToString();
         settings.Save();
+
+        if (aimCrossPreview != null && !aimCrossPreview.IsDisposed) aimCrossPreview.Invalidate();
     }
 
     private void DisposeAim()
