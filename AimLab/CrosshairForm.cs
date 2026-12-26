@@ -9,7 +9,7 @@ internal sealed class CrosshairForm : Form
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
-    private static readonly IntPtr TopMost = new(-1);
+    private static readonly IntPtr HwndTopMost = new(-1);
     private const uint NOSIZE = 0x1, NOMOVE = 0x2, NOACTIVATE = 0x10;
 
     private readonly IntPtr target;
@@ -55,7 +55,7 @@ internal sealed class CrosshairForm : Form
         int cx = r.Left + r.Width / 2 + s.AimCrossOffX;
         int cy = r.Top + r.Height / 2 + s.AimCrossOffY;
         Location = new Point((int)(cx / scale) - Width / 2, (int)(cy / scale) - Height / 2);
-        SetWindowPos(Handle, TopMost, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE);
+        SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE);
         Invalidate();
     }
 
