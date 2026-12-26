@@ -17,8 +17,10 @@ internal static class Theme
     public static readonly Color Good = Color.FromArgb(80, 220, 140);
     public static readonly Color Danger = Color.FromArgb(235, 80, 95);
 
-    public static readonly string[] Names = { "Cyan", "Red", "Purple", "Green", "Orange", "Blue" };
+    public static readonly string[] Names = { "Cyan", "Red", "Purple", "Green", "Orange", "Blue", "Dragon" };
     public static string Current = "Cyan";
+
+    public static bool IsDragon => Current == "Dragon";
 
     private static (Color accent, Color hi, Color bg, Color surface, Color surfHi, Color border) Palette(string n) => n switch
     {
@@ -27,6 +29,7 @@ internal static class Theme
         "Green" => (C(50, 210, 120), C(100, 235, 160), C(8, 18, 14), C(14, 32, 24), C(22, 50, 38), C(30, 70, 52)),
         "Orange" => (C(255, 150, 40), C(255, 185, 90), C(20, 14, 8), C(36, 26, 14), C(54, 38, 20), C(84, 58, 30)),
         "Blue" => (C(70, 130, 255), C(120, 165, 255), C(10, 13, 28), C(18, 24, 48), C(28, 38, 74), C(40, 54, 100)),
+        "Dragon" => (C(228, 74, 30), C(255, 172, 72), C(11, 6, 6), C(26, 13, 10), C(46, 22, 14), C(92, 38, 20)),
         _ => (C(0, 200, 230), C(80, 225, 245), C(8, 16, 24), C(14, 28, 40), C(22, 44, 60), C(28, 60, 80)),
     };
 
@@ -111,7 +114,7 @@ internal class Card : Panel
                  ControlStyles.AllPaintingInWmPaint |
                  ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw, true);
-                BackColor = Color.Transparent;
+        BackColor = Color.Transparent;
         MouseEnter += (_, _) => { hover = true; Invalidate(); };
         MouseLeave += (_, _) => { hover = false; Invalidate(); };
     }
@@ -133,7 +136,7 @@ internal class Card : Panel
     }
 }
 
-/// <summary>Rounded button. Primary = purple, Danger = red, Selected = nav highlight.</summary>
+/// <summary>Rounded button. Primary = accent, Danger = red, Selected = nav highlight.</summary>
 internal class PillButton : Control
 {
     public bool Primary { get; set; }
@@ -164,26 +167,39 @@ internal class PillButton : Control
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
+    /// <summary>Top-right corner cut out, so the button sits flush in the window corner.</summary>
+    private static GraphicsPath CornerCut(Rectangle r)
+    {
+        int d = Math.Min(Math.Min(r.Width, r.Height), 26);
+        var p = new GraphicsPath();
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddLine(r.Right, r.Bottom, r.X, r.Bottom);
+        p.AddLine(r.X, r.Y, r.Right - d, r.Y);
+        p.CloseFigure();
+        return p;
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         Theme.Prepare(e.Graphics);
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
         bool chrome = Icon is "close" or "min";
+        var r = chrome ? new Rectangle(0, 0, Width, Height) : new Rectangle(0, 0, Width - 1, Height - 1);
+
         Color fill, text = Theme.Text;
         if (!Enabled) { fill = Theme.SurfaceHi; text = Theme.Muted; }
         else if (Danger) fill = down ? Color.FromArgb(190, 55, 70) : hover ? Color.FromArgb(250, 100, 112) : Theme.Danger;
-        else if (Primary || Selected) fill = down ? Color.FromArgb(100, 70, 220) : hover ? Theme.AccentHi : Theme.Accent;
+        else if (Primary || Selected) fill = down ? Theme.Mix(Theme.Accent, Color.Black, 0.35f) : hover ? Theme.AccentHi : Theme.Accent;
         else { fill = hover ? Theme.SurfaceHi : Color.Transparent; text = hover ? Theme.Text : Theme.Muted; }
 
         if (chrome && Enabled)
         {
-            text = Color.FromArgb(235, 240, 250);
+            text = Color.FromArgb(240, 244, 250);
             fill = Icon == "close"
-                ? (down ? Color.FromArgb(215, 60, 75) : hover ? Color.FromArgb(160, 48, 62) : Color.Transparent)
-                : (down ? Color.FromArgb(70, 255, 255, 255) : hover ? Color.FromArgb(40, 255, 255, 255) : Color.Transparent);
+                ? (down ? Color.FromArgb(215, 60, 75) : hover ? Color.FromArgb(170, 46, 58) : Color.FromArgb(22, 40, 52))
+                : (down ? Color.FromArgb(80, 255, 255, 255) : hover ? Color.FromArgb(44, 255, 255, 255) : Color.FromArgb(22, 40, 52));
         }
 
-        using (var path = Theme.Round(r, Math.Min(Height / 2, 14)))
+        using (var path = chrome && Icon == "close" ? CornerCut(r) : Theme.Round(r, chrome ? 0 : Math.Min(Height / 2, 14)))
         using (var b = new SolidBrush(fill))
             e.Graphics.FillPath(b, path);
 
@@ -196,11 +212,11 @@ internal class PillButton : Control
         };
 
         float textLeft = 0;
-        if (Icon != null)
+        if (Icon is string icon)
         {
-            float isz = Height * 0.5f;
+            float isz = chrome ? Height * 0.46f : Height * 0.5f;
             float ix = string.IsNullOrEmpty(Text) ? (Width - isz) / 2f : Height * 0.3f;
-            Icons.Draw(e.Graphics, Icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text);
+            Icons.Draw(e.Graphics, icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text, chrome ? 1.25f : 1f);
             if (!string.IsNullOrEmpty(Text)) textLeft = ix + isz + Height * 0.05f;
         }
 
@@ -360,7 +376,6 @@ internal class RingIcon : Control
         Icons.Draw(e.Graphics, Kind, new RectangleF(Width * 0.29f, Height * 0.29f, Width * 0.42f, Height * 0.42f), Theme.AccentHi);
     }
 }
-
 
 /// <summary>Round colour swatch used in Settings.</summary>
 internal class Swatch : Control
@@ -547,11 +562,10 @@ internal class Sparkline : Control
     }
 }
 
-
 /// <summary>Icons drawn with lines and shapes, so they show on every PC (no symbol font needed).</summary>
 internal static class Icons
 {
-    public static void Draw(Graphics g, string name, RectangleF r, Color c)
+    public static void Draw(Graphics g, string name, RectangleF r, Color c, float weight = 1f)
     {
         var old = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -561,18 +575,18 @@ internal static class Icons
         float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
         PointF P(float x, float y) => new(cx + (x - 12) * u, cy + (y - 12) * u);
 
-        using var pen = new Pen(c, Math.Max(1.3f, u * 2f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var pen = new Pen(c, Math.Max(1.3f, u * 2f * weight)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         using var br = new SolidBrush(c);
 
         switch (name)
         {
             case "close":
-                g.DrawLine(pen, P(6, 6), P(18, 18));
-                g.DrawLine(pen, P(18, 6), P(6, 18));
+                g.DrawLine(pen, P(5.5f, 5.5f), P(18.5f, 18.5f));
+                g.DrawLine(pen, P(18.5f, 5.5f), P(5.5f, 18.5f));
                 break;
 
             case "min":
-                g.DrawLine(pen, P(5, 17), P(19, 17));
+                g.DrawLine(pen, P(5, 12), P(19, 12));
                 break;
 
             case "home":
