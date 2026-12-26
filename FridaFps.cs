@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Text;
@@ -16,6 +16,20 @@ internal static class FridaFps
     private static string? adb;
     private static string? su;
     private static readonly StringBuilder log = new();
+
+    /// <summary>Tools/fps.js - the build copies it next to the exe.</summary>
+    private static string ScriptTemplate
+    {
+        get
+        {
+            try
+            {
+                string p = Path.Combine(AppContext.BaseDirectory, "Tools", "fps.js");
+                return File.Exists(p) ? File.ReadAllText(p) : "";
+            }
+            catch { return ""; }
+        }
+    }
 
     public static bool Running => runner is not null && !runner.HasExited;
 
@@ -150,9 +164,12 @@ internal static class FridaFps
         var ps = await RunS(adbPath, "shell \"ps -A | grep frida-server\"", 8000);
         if (!ps.output.Contains("frida-server")) return (false, "server not running");
 
+        string template = ScriptTemplate;
+        if (template.Length == 0) return (false, "Tools/fps.js missing");
+
         string script = Path.Combine(Path.GetTempPath(), "zufei-fps.js");
         await File.WriteAllTextAsync(script,
-            ScriptTemplate.Replace("__FACTOR__", factor.ToString("0.#", CultureInfo.InvariantCulture)));
+            template.Replace("__FACTOR__", factor.ToString("0.#", CultureInfo.InvariantCulture)));
 
         bool ok = await Launch(" -n " + Package, script);
         if (!ok) ok = await Launch(" -f " + Package, script);
