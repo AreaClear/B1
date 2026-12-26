@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
@@ -17,6 +17,7 @@ public sealed partial class MainForm : Form
     private readonly AppSettings settings = AppSettings.Load();
     private readonly System.Windows.Forms.Timer monitor = new() { Interval = 1500 };
     private readonly System.Windows.Forms.Timer autoTimer = new() { Interval = 3000 };
+    private readonly System.Windows.Forms.Timer bgFx = new() { Interval = 55 };
     private readonly BoostEngine engine;
     private readonly ProcessMonitor procMonitor = new();
     private readonly FpsMonitor fps = new();
@@ -32,6 +33,9 @@ public sealed partial class MainForm : Form
     private Bitmap? bgCache;
     private bool autoBoosted, autoBusy;
     private bool quitting;
+
+    private readonly List<(float x, float y, float vy, float size, int alpha)> embers = new();
+    private float dragonPhase;
 
     private void QuitApp() { quitting = true; Close(); }
 
@@ -91,9 +95,12 @@ public sealed partial class MainForm : Form
         DoubleBuffered = true;
         ClientSize = ScaledBase();
 
+        bgFx.Tick += (_, _) => StepBgFx();
+
         SetupTray();
         BuildAll();
         Navigate(PgHome);
+        UpdateBgFx();
 
         monitor.Tick += (_, _) => UpdateLive();
         autoTimer.Tick += async (_, _) => await AutoTickAsync();
@@ -172,6 +179,7 @@ public sealed partial class MainForm : Form
         settings.Save();
         Theme.Apply(name);
         Rebuild(PgSettings);
+        UpdateBgFx();
     }
 
     private void ApplyScale(float factor)
@@ -194,7 +202,7 @@ public sealed partial class MainForm : Form
     }
 
     // =====================================================================
-    //  Background (gradient + soft glows, cached)
+    //  Background (gradient + soft glows + ember dragon on the limited theme)
     // =====================================================================
 
     private void RebuildBackground()
@@ -223,12 +231,15 @@ public sealed partial class MainForm : Form
 
         Glow(w * 0.12f, h * 0.10f, h * 0.55f, 45);
         Glow(w * 0.92f, h * 0.92f, h * 0.50f, 38);
+
+        if (Theme.IsDragon) DragonArt.Silhouette(g, w, h, dragonPhase);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         if (bgCache == null) RebuildBackground();
         e.Graphics.DrawImageUnscaled(bgCache!, 0, 0);
+        if (Theme.IsDragon && embers.Count > 0) DragonArt.Embers(e.Graphics, embers);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -236,6 +247,46 @@ public sealed partial class MainForm : Form
         base.OnPaint(e);
         using var pen = new Pen(Theme.Border);
         e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+    }
+
+    // ---------------- ember animation ----------------
+
+    private void UpdateBgFx()
+    {
+        if (!Theme.IsDragon)
+        {
+            bgFx.Stop();
+            embers.Clear();
+            return;
+        }
+
+        if (embers.Count == 0)
+            for (int i = 0; i < 44; i++)
+                embers.Add((Random.Shared.Next(Math.Max(1, ClientSize.Width)),
+                            Random.Shared.Next(Math.Max(1, ClientSize.Height)),
+                            0.4f + (float)Random.Shared.NextDouble() * 1.7f,
+                            1f + (float)Random.Shared.NextDouble() * 2.4f,
+                            28 + Random.Shared.Next(120)));
+
+        if (!bgFx.Enabled) bgFx.Start();
+    }
+
+    private void StepBgFx()
+    {
+        if (!Theme.IsDragon) return;
+        int w = Math.Max(1, ClientSize.Width), h = Math.Max(1, ClientSize.Height);
+
+        for (int i = 0; i < embers.Count; i++)
+        {
+            var e = embers[i];
+            e.y -= e.vy;
+            e.x += (float)Math.Sin((e.y + i * 40) * 0.02) * 0.6f;
+            if (e.y < -6) { e.y = h + 6; e.x = Random.Shared.Next(w); }
+            embers[i] = e;
+        }
+
+        dragonPhase += 0.012f;
+        Invalidate(true);
     }
 
     // =====================================================================
@@ -341,22 +392,35 @@ public sealed partial class MainForm : Form
             Fill = Color.FromArgb(24, 52, 46), Stroke = Theme.Good, Radius = 8
         };
         bar.Controls.Add(badge);
-        var bl = L(badge, "FREE Â· NOT FOR SALE", 0, 0, 110, 22, 7, Theme.Good, true, ContentAlignment.MiddleCenter);
+        var bl = L(badge, "FREE · NOT FOR SALE", 0, 0, 110, 22, 7, Theme.Good, true, ContentAlignment.MiddleCenter);
         bl.MouseDown += DragWindow;
+
         var title = L(bar, AppName, 0, 8, 780, 24, 9.5f, Theme.Muted, true, ContentAlignment.MiddleCenter);
         var credit = L(bar, Creator, 130, 10, 220, 20, 9f, Theme.Muted, false, ContentAlignment.MiddleLeft);
         credit.Font = Theme.F(9.5f, FontStyle.Bold);
         credit.MouseDown += DragWindow;
         title.MouseDown += DragWindow;
 
-        var min = B(bar, "", 696, 5, 36, 30, () => WindowState = FormWindowState.Minimized);
+        if (Theme.IsDragon)
+        {
+            var le = new Card
+            {
+                Location = new Point(128, 9), Size = new Size(124, 22),
+                Fill = Color.FromArgb(48, 18, 9), Stroke = Theme.AccentHi, Radius = 8, Glow = true
+            };
+            bar.Controls.Add(le);
+            var lt = L(le, "LIMITED EDITION", 0, 0, 124, 22, 6.5f, Theme.AccentHi, true, ContentAlignment.MiddleCenter);
+            lt.MouseDown += DragWindow;
+        }
+
+        // flush into the top-right corner, close button cut to the corner curve
+        var min = B(bar, "", 708, 0, 36, 30, () => WindowState = FormWindowState.Minimized);
         min.Icon = "min";
-        var close = B(bar, "", 736, 5, 36, 30, CloseToTray);
+        var close = B(bar, "", 744, 0, 36, 30, CloseToTray);
         close.Icon = "close";
-        close.Danger = false;
     }
 
-   private static readonly string[] NavIcons = { "home", "hardware", "cleanup", "settings", "monitor", "report", "startup", "aim" };
+    private static readonly string[] NavIcons = { "home", "hardware", "cleanup", "settings", "monitor", "report", "startup", "aim" };
     private static readonly string[] NavNames = { "Home", "Hardware", "Cleanup", "Settings", "Monitor", "Report", "Startup", "AimLab" };
     private static readonly int[] NavOrder = { PgHome, PgHardware, PgMonitor, PgAim, PgCleanup, PgStartup, PgReport, PgSettings };
 
@@ -552,7 +616,7 @@ public sealed partial class MainForm : Form
             // home
             homeCpuRing.Animate(cpu);
             homeRamRing.Animate(ram);
-            homeRamText.Text = $"RAM Â· {mem.available / 1073741824d:0.0} GB free";
+            homeRamText.Text = $"RAM · {mem.available / 1073741824d:0.0} GB free";
             homeSpark.Add(0, cpu);
             homeSpark.Add(1, ram);
             if (currentPage == PgHome) homeSpark.Redraw();
@@ -580,6 +644,7 @@ public sealed partial class MainForm : Form
     {
         monitor.Stop();
         autoTimer.Stop();
+        bgFx.Stop();
         fps.Dispose();
         DisposeAim();
 
