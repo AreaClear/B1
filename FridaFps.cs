@@ -15,9 +15,10 @@ internal static class FridaFps
     private static Process? runner;
     private static string? adb;
     private static string? su;
+    private static string? fridaExe;
+    private static string? pythonExe;
     private static readonly StringBuilder log = new();
 
-    /// <summary>Tools/fps.js - the build copies it next to the exe.</summary>
     private static string ScriptTemplate
     {
         get
@@ -32,6 +33,16 @@ internal static class FridaFps
     }
 
     public static bool Running => runner is not null && !runner.HasExited;
+
+    private static string CacheDir
+    {
+        get
+        {
+            string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZufeiBooster");
+            Directory.CreateDirectory(d);
+            return d;
+        }
+    }
 
     private static void Append(string s)
     {
@@ -54,24 +65,48 @@ internal static class FridaFps
     private static Task<(int code, string output)> RunS(string exe, string args, int timeoutMs)
         => Run(exe, "-s " + Device + " " + args, timeoutMs);
 
+    // ---------------- discovery ----------------
+
     public static string? FindAdb()
     {
         if (adb is not null) return adb;
-        foreach (string exe in new[] { "HD-Player", "MSIEmulator", "Bluestacks" })
-            foreach (var p in Process.GetProcessesByName(exe))
+
+        var map = new (string proc, string[] files)[]
+        {
+            ("HD-Player", new[] { "HD-Adb.exe" }),
+            ("MSIEmulator", new[] { "HD-Adb.exe" }),
+            ("dnplayer", new[] { "ld-adb.exe", "adb.exe" }),
+            ("MEmu", new[] { "adb.exe" }),
+            ("Nox", new[] { "nox_adb.exe" }),
+            ("NoxVMHandle", new[] { "nox_adb.exe" }),
+            ("AndroidEmulator", new[] { "adb.exe" }),
+            ("GameLoop", new[] { "adb.exe" })
+        };
+
+        foreach (var (proc, files) in map)
+            foreach (var p in Process.GetProcessesByName(proc))
             {
                 try
                 {
                     string? dir = Path.GetDirectoryName(p.MainModule?.FileName);
                     if (dir is null) continue;
-                    string candidate = Path.Combine(dir, "HD-Adb.exe");
-                    if (File.Exists(candidate)) { adb = candidate; return adb; }
+
+                    foreach (string f in files)
+                    {
+                        string full = Path.Combine(dir, f);
+                        if (File.Exists(full)) { adb = full; return adb; }
+                    }
                 }
                 catch { }
                 finally { p.Dispose(); }
             }
-        string? onPath = WhichOnPath("adb.exe");
-        if (onPath is not null) { adb = onPath; return adb; }
+
+        foreach (string exe in new[] { "adb.exe", "ld-adb.exe", "nox_adb.exe" })
+        {
+            string? onPath = WhichOnPath(exe);
+            if (onPath is not null) { adb = onPath; return adb; }
+        }
+
         return null;
     }
 
@@ -84,37 +119,126 @@ internal static class FridaFps
         return null;
     }
 
-    private static async Task<string?> EnsureServerAsync()
+    private static string? FindPython()
     {
-        string bundled = Path.Combine(AppContext.BaseDirectory, "Tools", "frida-server");
+        if (pythonExe is not null) return pythonExe;
+
+        foreach (string exe in new[] { "python.exe", "py.exe", "python3.exe" })
+        {
+            string? found = WhichOnPath(exe);
+            if (found is not null) { pythonExe = found; return found; }
+        }
+
+        return null;
+    }
+
+    private static string? FindFrida()
+    {
+        if (fridaExe is not null && File.Exists(fridaExe)) return fridaExe;
+
+        string? onPath = WhichOnPath("frida.exe");
+        if (onPath is not null) { fridaExe = onPath; return onPath; }
+
+        var roots = new List<string>();
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        roots.Add(Path.Combine(local, "Programs", "Python"));
+        roots.Add(Path.Combine(roaming, "Python"));
+        roots.Add(Path.Combine(local, "Microsoft", "WindowsApps"));
+
+        foreach (string root in roots)
+        {
+            try
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (string hit in Directory.GetFiles(root, "frida.exe", SearchOption.AllDirectories))
+                {
+                    fridaExe = hit;
+                    return hit;
+                }
+            }
+            catch { }
+        }
+
+        return null;
+    }
+
+    // ---------------- one click setup ----------------
+
+    public static async Task<(bool ok, string msg)> SetupAsync(Action<string>? status)
+    {
+        string? python = FindPython();
+        if (python is null) return (false, "Python is not installed. Install it from python.org, tick Add to PATH, then press Setup again.");
+
+        if (FindFrida() is null)
+        {
+            status?.Invoke("Installing frida-tools...");
+            var pip = await Run(python, "-m pip install --user --upgrade frida-tools", 300000);
+            if (FindFrida() is null)
+                return (false, "frida-tools install failed. Run this by hand: " + python + " -m pip install --user frida-tools");
+        }
+
+        status?.Invoke("Looking for adb...");
+        string? adbPath = FindAdb();
+        if (adbPath is null) return (false, "adb not found. Start your emulator first.");
+
+        await Run(adbPath, "connect " + Device, 8000);
+
+        var (rooted, rootMsg) = await EmulatorRoot.EnsureRootAsync(adbPath, status);
+        if (!rooted) return (false, rootMsg);
+
+        status?.Invoke("Preparing frida-server...");
+        string? server = await EnsureServerAsync(status);
+        if (server is null) return (false, "frida-server download failed");
+
+        return (true, "Ready. Turn the toggle on.");
+    }
+
+    private static async Task<string?> ServerVersionAsync()
+    {
+        string? frida = FindFrida();
+        if (frida is null) return null;
+
+        var r = await Run(frida, "--version", 20000);
+        string v = r.output.Trim().Split('\n')[0].Trim();
+        return v.Length > 0 && char.IsDigit(v[0]) ? v : null;
+    }
+
+    private static async Task<string?> EnsureServerAsync(Action<string>? status)
+    {
+        string? version = await ServerVersionAsync();
+        if (version is null) return null;
+
+        string bundled = Path.Combine(AppContext.BaseDirectory, "Tools", "frida-server-" + version);
         if (File.Exists(bundled)) return bundled;
 
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZufeiBooster");
-        string cache = Path.Combine(dir, "frida-server");
+        string plain = Path.Combine(AppContext.BaseDirectory, "Tools", "frida-server");
+        if (File.Exists(plain)) return plain;
+
+        string cache = Path.Combine(CacheDir, "frida-server-" + version);
         if (File.Exists(cache)) return cache;
-        Directory.CreateDirectory(dir);
 
         try
         {
+            string url = "https://github.com/frida/frida/releases/download/" + version +
+                         "/frida-server-" + version + "-android-x86_64.xz";
+
+            status?.Invoke("Downloading frida-server " + version + "...");
+
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("ZufeiBooster");
-            string json = await http.GetStringAsync("https://api.github.com/repos/frida/frida/releases/latest");
-            string? url = null;
-            using (var doc = JsonDocument.Parse(json))
-                foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
-                {
-                    string name = a.GetProperty("name").GetString() ?? "";
-                    if (name.StartsWith("frida-server-") && name.Contains("android-x86_64") && name.EndsWith(".xz"))
-                    { url = a.GetProperty("browser_download_url").GetString(); break; }
-                }
-            if (url is null) return null;
 
-            string xz = Path.Combine(dir, "fs.xz");
+            string xz = Path.Combine(CacheDir, "fs.xz");
             await File.WriteAllBytesAsync(xz, await http.GetByteArrayAsync(url));
 
-            var psi = new ProcessStartInfo("python",
+            string? python = FindPython();
+            if (python is null) return null;
+
+            status?.Invoke("Extracting...");
+            var psi = new ProcessStartInfo(python,
                 "-c \"import lzma,shutil,sys; shutil.copyfileobj(lzma.open(sys.argv[1],'rb'), open(sys.argv[2],'wb'))\" \"" + xz + "\" \"" + cache + "\"")
             { UseShellExecute = false, CreateNoWindow = true };
+
             using (var p = Process.Start(psi)) { if (p is not null) await p.WaitForExitAsync(); }
 
             try { File.Delete(xz); } catch { }
@@ -123,35 +247,37 @@ internal static class FridaFps
         catch { return null; }
     }
 
-    private static async Task<string?> FindSuAsync(string adbPath)
-    {
-        foreach (string candidate in new[] { "/system/xbin/bstk/su", "su" })
-        {
-            var r = await RunS(adbPath, "shell \"" + candidate + " -c id\"", 6000);
-            if (r.output.Contains("uid=0")) return candidate;
-        }
-        return null;
-    }
+    // ---------------- run ----------------
 
-    public static async Task<(bool ok, string msg)> StartAsync(double factor)
+    public static async Task<(bool ok, string msg)> StartAsync(double factor, Action<string>? status = null)
     {
         await StopAsync();
 
-        if (WhichOnPath("frida.exe") is null) return (false, "frida missing");
+        string? frida = FindFrida();
+        if (frida is null) return (false, "frida-tools not installed - press Setup");
+
         string? adbPath = FindAdb();
-        if (adbPath is null) return (false, "adb not found");
+        if (adbPath is null) return (false, "adb not found - start your emulator");
 
         await Run(adbPath, "connect " + Device, 8000);
-        su = await FindSuAsync(adbPath);
-        if (su is null) return (false, "no root");
 
-        string? server = await EnsureServerAsync();
-        if (server is null) return (false, "server download failed");
+        su = null;
+        if (await EmulatorRoot.IsRootedAsync(adbPath)) su = "su";
+
+        if (su is null)
+        {
+            var (rooted, rootMsg) = await EmulatorRoot.EnsureRootAsync(adbPath, status);
+            if (!rooted) return (false, rootMsg);
+            su = "su";
+        }
+
+        string? server = await EnsureServerAsync(status);
+        if (server is null) return (false, "frida-server download failed");
 
         var ls = await RunS(adbPath, "shell \"ls " + Remote + "\"", 8000);
         if (!ls.output.Contains("frida-server"))
         {
-            var push = await RunS(adbPath, "push \"" + server + "\" " + Remote, 120000);
+            var push = await RunS(adbPath, "push \"" + server + "\" " + Remote, 180000);
             if (push.code != 0) return (false, "push failed");
             await RunS(adbPath, "shell chmod 755 " + Remote, 8000);
         }
@@ -171,15 +297,15 @@ internal static class FridaFps
         await File.WriteAllTextAsync(script,
             template.Replace("__FACTOR__", factor.ToString("0.#", CultureInfo.InvariantCulture)));
 
-        bool ok = await Launch(" -n " + Package, script);
-        if (!ok) ok = await Launch(" -f " + Package, script);
+        bool ok = await Launch(frida, " -n " + Package, script);
+        if (!ok) ok = await Launch(frida, " -f " + Package, script);
 
         return ok ? (true, "hooked") : (false, "attach failed");
     }
 
-    private static async Task<bool> Launch(string target, string script)
+    private static async Task<bool> Launch(string frida, string target, string script)
     {
-        var psi = new ProcessStartInfo("frida",
+        var psi = new ProcessStartInfo(frida,
             "-H 127.0.0.1:27042" + target + " -l \"" + script + "\" --no-pause")
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
 
