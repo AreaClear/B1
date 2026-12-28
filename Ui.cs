@@ -17,10 +17,11 @@ internal static class Theme
     public static readonly Color Good = Color.FromArgb(80, 220, 140);
     public static readonly Color Danger = Color.FromArgb(235, 80, 95);
 
-    public static readonly string[] Names = { "Cyan", "Red", "Purple", "Green", "Orange", "Blue", "Dragon" };
+    public static readonly string[] Names = { "Cyan", "Red", "Purple", "Green", "Orange", "RGB", "Dragon" };
     public static string Current = "Cyan";
 
     public static bool IsDragon => Current == "Dragon";
+    public static bool IsRgb => Current == "RGB";
 
     private static (Color accent, Color hi, Color bg, Color surface, Color surfHi, Color border) Palette(string n) => n switch
     {
@@ -28,7 +29,7 @@ internal static class Theme
         "Purple" => (C(124, 92, 255), C(146, 120, 255), C(18, 14, 34), C(29, 23, 54), C(42, 34, 76), C(55, 46, 96)),
         "Green" => (C(50, 210, 120), C(100, 235, 160), C(8, 18, 14), C(14, 32, 24), C(22, 50, 38), C(30, 70, 52)),
         "Orange" => (C(255, 150, 40), C(255, 185, 90), C(20, 14, 8), C(36, 26, 14), C(54, 38, 20), C(84, 58, 30)),
-        "Blue" => (C(70, 130, 255), C(120, 165, 255), C(10, 13, 28), C(18, 24, 48), C(28, 38, 74), C(40, 54, 100)),
+        "RGB" => (C(120, 110, 255), C(160, 150, 255), C(9, 11, 26), C(18, 20, 44), C(28, 32, 68), C(44, 50, 96)),
         "Dragon" => (C(228, 74, 30), C(255, 172, 72), C(11, 6, 6), C(26, 13, 10), C(46, 22, 14), C(92, 38, 20)),
         _ => (C(0, 200, 230), C(80, 225, 245), C(8, 16, 24), C(14, 28, 40), C(22, 44, 60), C(28, 60, 80)),
     };
@@ -37,6 +38,29 @@ internal static class Theme
 
     public static Color Mix(Color a, Color b, float t) => Color.FromArgb(
         (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    /// <summary>Full saturation hue wheel, h in 0..1.</summary>
+    public static Color Hue(double h, float s, float v)
+    {
+        h = h - Math.Floor(h);
+        double r = 0, g = 0, b = 0;
+
+        double i = Math.Floor(h * 6);
+        double f = h * 6 - i;
+        double p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+
+        switch ((int)i % 6)
+        {
+            case 0: r = v; g = t; b = p; break;
+            case 1: r = q; g = v; b = p; break;
+            case 2: r = p; g = v; b = t; break;
+            case 3: r = p; g = q; b = v; break;
+            case 4: r = t; g = p; b = v; break;
+            default: r = v; g = p; b = q; break;
+        }
+
+        return Color.FromArgb((int)(r * 255), (int)(g * 255), (int)(b * 255));
+    }
 
     public static Color Preview(string name) => Palette(name).accent;
 
@@ -55,7 +79,6 @@ internal static class Theme
 
     private static string? cjk;
 
-    /// <summary>Installed font that can show Chinese / Japanese characters (falls back to Segoe UI).</summary>
     public static string CjkFamily
     {
         get
@@ -74,11 +97,10 @@ internal static class Theme
 
     public static bool HasCjk(string s) => s.Any(c => c >= 0x2E80);
 
-    /// <summary>Font that is guaranteed to show the characters of <paramref name="text"/>.</summary>
     public static Font FontFor(string text, float size, FontStyle style = FontStyle.Regular) =>
         new(HasCjk(text) ? CjkFamily : "Segoe UI", size, style);
 
-    /// <summary>Rounded rectangle. Radius 0 and tiny rects are safe (no GDI+ "parameter is not valid").</summary>
+    /// <summary>Rounded rectangle. Radius 0 and tiny rects are safe.</summary>
     public static GraphicsPath Round(Rectangle r, int radius)
     {
         var p = new GraphicsPath();
@@ -177,29 +199,10 @@ internal class PillButton : Control
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
-    /// <summary>Top-right corner cut out, so the button sits flush in the window corner.</summary>
-    private static GraphicsPath CornerCut(Rectangle r)
-    {
-        var p = new GraphicsPath();
-        int d = Math.Min(Math.Min(r.Width, r.Height), 16);
-        if (d < 4)
-        {
-            p.AddRectangle(r);
-            return p;
-        }
-
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddLine(r.Right, r.Bottom, r.X, r.Bottom);
-        p.AddLine(r.X, r.Y, r.Right - d, r.Y);
-        p.CloseFigure();
-        return p;
-    }
-
     protected override void OnPaint(PaintEventArgs e)
     {
         Theme.Prepare(e.Graphics);
-        bool chrome = Icon is "close" or "min";
-        var r = chrome ? new Rectangle(0, 0, Width, Height) : new Rectangle(0, 0, Width - 1, Height - 1);
+        var r = new Rectangle(0, 0, Width - 1, Height - 1);
 
         Color fill, text = Theme.Text;
         if (!Enabled) { fill = Theme.SurfaceHi; text = Theme.Muted; }
@@ -207,15 +210,7 @@ internal class PillButton : Control
         else if (Primary || Selected) fill = down ? Theme.Mix(Theme.Accent, Color.Black, 0.35f) : hover ? Theme.AccentHi : Theme.Accent;
         else { fill = hover ? Theme.SurfaceHi : Color.Transparent; text = hover ? Theme.Text : Theme.Muted; }
 
-        if (chrome && Enabled)
-        {
-            text = Color.White;
-            fill = Icon == "close"
-                ? (down ? Color.FromArgb(230, 225, 55, 68) : hover ? Color.FromArgb(200, 205, 48, 60) : Color.FromArgb(20, 255, 255, 255))
-                : (down ? Color.FromArgb(75, 255, 255, 255) : hover ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(20, 255, 255, 255));
-        }
-
-        using (var path = chrome && Icon == "close" ? CornerCut(r) : Theme.Round(r, chrome ? 0 : Math.Min(Height / 2, 14)))
+        using (var path = Theme.Round(r, Math.Min(Height / 2, 14)))
         using (var b = new SolidBrush(fill))
             e.Graphics.FillPath(b, path);
 
@@ -230,9 +225,9 @@ internal class PillButton : Control
         float textLeft = 0;
         if (Icon is string icon)
         {
-            float isz = chrome ? Math.Min(Width, Height) * 0.42f : Height * 0.5f;
+            float isz = Height * 0.5f;
             float ix = string.IsNullOrEmpty(Text) ? (Width - isz) / 2f : Height * 0.3f;
-            Icons.Draw(e.Graphics, icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text, chrome ? 1.5f : 1f);
+            Icons.Draw(e.Graphics, icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text);
             if (!string.IsNullOrEmpty(Text)) textLeft = ix + isz + Height * 0.05f;
         }
 
