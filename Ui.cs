@@ -78,10 +78,20 @@ internal static class Theme
     public static Font FontFor(string text, float size, FontStyle style = FontStyle.Regular) =>
         new(HasCjk(text) ? CjkFamily : "Segoe UI", size, style);
 
+    /// <summary>Rounded rectangle. Radius 0 and tiny rects are safe (no GDI+ "parameter is not valid").</summary>
     public static GraphicsPath Round(Rectangle r, int radius)
     {
-        int d = radius * 2;
         var p = new GraphicsPath();
+
+        int limit = Math.Min(r.Width, r.Height);
+        if (limit < 4)
+        {
+            p.AddRectangle(r);
+            return p;
+        }
+
+        int d = Math.Min(Math.Max(1, radius) * 2, limit);
+
         p.AddArc(r.X, r.Y, d, d, 180, 90);
         p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -170,8 +180,14 @@ internal class PillButton : Control
     /// <summary>Top-right corner cut out, so the button sits flush in the window corner.</summary>
     private static GraphicsPath CornerCut(Rectangle r)
     {
-        int d = Math.Min(Math.Min(r.Width, r.Height), 26);
         var p = new GraphicsPath();
+        int d = Math.Min(Math.Min(r.Width, r.Height), 16);
+        if (d < 4)
+        {
+            p.AddRectangle(r);
+            return p;
+        }
+
         p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         p.AddLine(r.Right, r.Bottom, r.X, r.Bottom);
         p.AddLine(r.X, r.Y, r.Right - d, r.Y);
@@ -193,10 +209,10 @@ internal class PillButton : Control
 
         if (chrome && Enabled)
         {
-            text = Color.FromArgb(240, 244, 250);
+            text = Color.White;
             fill = Icon == "close"
-                ? (down ? Color.FromArgb(215, 60, 75) : hover ? Color.FromArgb(170, 46, 58) : Color.FromArgb(22, 40, 52))
-                : (down ? Color.FromArgb(80, 255, 255, 255) : hover ? Color.FromArgb(44, 255, 255, 255) : Color.FromArgb(22, 40, 52));
+                ? (down ? Color.FromArgb(230, 225, 55, 68) : hover ? Color.FromArgb(200, 205, 48, 60) : Color.FromArgb(20, 255, 255, 255))
+                : (down ? Color.FromArgb(75, 255, 255, 255) : hover ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(20, 255, 255, 255));
         }
 
         using (var path = chrome && Icon == "close" ? CornerCut(r) : Theme.Round(r, chrome ? 0 : Math.Min(Height / 2, 14)))
@@ -214,9 +230,9 @@ internal class PillButton : Control
         float textLeft = 0;
         if (Icon is string icon)
         {
-            float isz = chrome ? Height * 0.46f : Height * 0.5f;
+            float isz = chrome ? Math.Min(Width, Height) * 0.42f : Height * 0.5f;
             float ix = string.IsNullOrEmpty(Text) ? (Width - isz) / 2f : Height * 0.3f;
-            Icons.Draw(e.Graphics, icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text, chrome ? 1.25f : 1f);
+            Icons.Draw(e.Graphics, icon, new RectangleF(ix, (Height - isz) / 2f, isz, isz), text, chrome ? 1.5f : 1f);
             if (!string.IsNullOrEmpty(Text)) textLeft = ix + isz + Height * 0.05f;
         }
 
