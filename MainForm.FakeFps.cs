@@ -9,7 +9,7 @@ public sealed partial class MainForm
 
     private readonly FakeFpsEngine fakeFps = new();
     private FpsOverlayForm? fakeOverlay;
-    private Toggle? fakeToggle, fakeOverlayToggle;
+    private Toggle? fakeToggle, fakeOverlayToggle, fakeHookToggle;
     private Label? fakeStatus;
     private readonly List<PillButton> factorButtons = new();
     private static readonly int[] Factors = { 3, 5, 8, 12 };
@@ -26,18 +26,28 @@ public sealed partial class MainForm
         fakeToggle = new Toggle { Location = new Point(14, 12), Size = new Size(44, 22) };
         fakeToggle.CheckedChanged += (_, _) => Safe(ToggleFakeFpsAsync);
         card.Controls.Add(fakeToggle);
-        L(card, "In-game FPS", 64, 15, 104, 16, 8, Theme.Text, true);
+        L(card, "In-game FPS", 60, 15, 92, 16, 8, Theme.Text, true);
 
         for (int i = 0; i < Factors.Length; i++)
         {
             int f = Factors[i];
-            var b = new PillButton { Text = f + "x", Location = new Point(172 + i * 44, 12), Size = new Size(40, 22) };
+            var b = new PillButton { Text = f + "x", Location = new Point(154 + i * 28, 12), Size = new Size(26, 22) };
             b.Click += (_, _) => SetFactor(f);
             factorButtons.Add(b);
             card.Controls.Add(b);
         }
 
-        fakeOverlayToggle = new Toggle { Location = new Point(352, 12), Size = new Size(44, 22) };
+        fakeHookToggle = new Toggle { Location = new Point(270, 12), Size = new Size(44, 22), Checked = settings.FakeFpsHook };
+        fakeHookToggle.CheckedChanged += (_, _) =>
+        {
+            settings.FakeFpsHook = fakeHookToggle!.Checked;
+            settings.Save();
+            if (fakeFps.Mode != FakeFpsMode.Off) Safe(RestartFakeAsync);
+        };
+        card.Controls.Add(fakeHookToggle);
+        L(card, "Hook", 318, 15, 34, 16, 8, Theme.Muted);
+
+        fakeOverlayToggle = new Toggle { Location = new Point(356, 12), Size = new Size(44, 22) };
         fakeOverlayToggle.CheckedChanged += (_, _) =>
         {
             settings.FakeFpsOverlay = fakeOverlayToggle!.Checked;
@@ -45,15 +55,17 @@ public sealed partial class MainForm
             if (fakeFps.Mode != FakeFpsMode.Off) Safe(RestartFakeAsync);
         };
         card.Controls.Add(fakeOverlayToggle);
-        L(card, "Overlay", 396, 15, 60, 16, 8, Theme.Muted);
+        L(card, "Overlay", 404, 15, 48, 16, 8, Theme.Muted);
 
-        L(card, "Pos", 462, 15, 26, 16, 8, Theme.Muted);
-        AddNudge(card, "<", 488, 12, () => Nudge(-6, 0));
-        AddNudge(card, ">", 512, 12, () => Nudge(6, 0));
-        AddNudge(card, "^", 536, 12, () => Nudge(0, -4));
-        AddNudge(card, "v", 560, 12, () => Nudge(0, 4));
+        L(card, "Pos", 454, 15, 26, 16, 8, Theme.Muted);
+        AddNudge(card, "<", 484, 12, () => Nudge(-6, 0));
+        AddNudge(card, ">", 504, 12, () => Nudge(6, 0));
+        AddNudge(card, "^", 524, 12, () => Nudge(0, -4));
+        AddNudge(card, "v", 544, 12, () => Nudge(0, 4));
 
-        fakeStatus = L(card, "Off", 590, 15, 120, 16, 8, Theme.Muted, true);
+        B(card, "Setup", 568, 12, 50, 22, () => Safe(RunFakeSetup));
+
+        fakeStatus = L(card, "Off", 624, 15, 86, 16, 7.5f, Theme.Muted, true);
 
         fakeFactor = ClampFactor(settings.FakeFpsFactor);
         fakeOffX = Math.Clamp(settings.FakeFpsOffX, 0, 600);
@@ -77,7 +89,7 @@ public sealed partial class MainForm
 
     private void AddNudge(Control parent, string text, int x, int y, Action act)
     {
-        var b = new PillButton { Text = text, Location = new Point(x, y), Size = new Size(22, 22) };
+        var b = new PillButton { Text = text, Location = new Point(x, y), Size = new Size(18, 22) };
         b.Click += (_, _) => act();
         parent.Controls.Add(b);
     }
@@ -113,6 +125,25 @@ public sealed partial class MainForm
         fakeOverlay?.SetOffset(new Point(fakeOffX, fakeOffY));
     }
 
+    private void Say(string text)
+    {
+        if (fakeStatus is not null && !fakeStatus.IsDisposed) fakeStatus.Text = text;
+    }
+
+    private async Task RunFakeSetup()
+    {
+        if (fakeBusy) return;
+        fakeBusy = true;
+        try
+        {
+            var (ok, msg) = await FridaFps.SetupAsync(Say);
+            Say(ok ? "Ready" : "Setup failed");
+            MessageBox.Show(msg, "Fake FPS setup", MessageBoxButtons.OK,
+                ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        finally { fakeBusy = false; }
+    }
+
     private async Task ToggleFakeFpsAsync()
     {
         if (fakeBusy) return;
@@ -143,11 +174,21 @@ public sealed partial class MainForm
         fakeStarting = true;
         try
         {
-            if (fakeStatus is not null) fakeStatus.Text = "Connecting...";
-            var (ok, msg) = await FridaFps.StartAsync(fakeFactor);
-            if (fakeStatus is not null) fakeStatus.Text = ok ? "x" + fakeFactor : msg;
+            bool ok = false;
+            string msg = "overlay only";
+
+            if (settings.FakeFpsHook)
+            {
+                Say("Connecting...");
+                var r = await FridaFps.StartAsync(fakeFactor, Say);
+                ok = r.ok;
+                msg = r.msg;
+            }
+
+            Say(ok ? "x" + fakeFactor : msg);
             if (settings.FakeFpsOverlay) AttachOverlay();
-            fakeFps.Start(ok ? FakeFpsMode.Scale : FakeFpsMode.Synthetic, 120, () => (int)fps.Current().fps, fakeFactor);
+            fakeFps.Start(ok ? FakeFpsMode.Scale : FakeFpsMode.Synthetic, 120,
+                () => (int)fps.Current().fps, fakeFactor);
             settings.FakeFps = true;
             settings.Save();
             return ok;
@@ -163,7 +204,7 @@ public sealed partial class MainForm
         fakeFps.Stop();
         await FridaFps.StopAsync();
         await Task.Delay(150);
-        if (fakeStatus is not null) fakeStatus.Text = "Off";
+        Say("Off");
         settings.FakeFps = false;
         settings.Save();
     }
@@ -183,7 +224,8 @@ public sealed partial class MainForm
     {
         if (fakeToggle?.Checked != true) return;
         if (settings.FakeFpsOverlay && fakeFps.Mode != FakeFpsMode.Off && fakeOverlay is null) AttachOverlay();
-        if (FridaFps.Running || fakeBusy || fakeStarting) return;
+        if (fakeBusy || fakeStarting) return;
+        if (settings.FakeFpsHook && FridaFps.Running) return;
         Safe(StartFakeFpsAsync);
     }
 
