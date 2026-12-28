@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace ZufeiBooster.Overlay;
 
-/// <summary>Click-through, always-on-top counter that rides on the emulator window.</summary>
+/// <summary>Click-through counter that rides the bottom-left corner of the emulator, like the emulator's own FPS text.</summary>
 public sealed class FpsOverlayForm : Form
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -11,7 +11,7 @@ public sealed class FpsOverlayForm : Form
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
-    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HwndTopMost = new(-1);
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
 
     private readonly IntPtr target;
@@ -36,7 +36,7 @@ public sealed class FpsOverlayForm : Form
 
     public void SetOffset(Point p) => offset = p;
 
-    public FpsOverlayForm(IntPtr target, FakeFpsEngine engine, Point offset, bool cover = false)
+    public FpsOverlayForm(IntPtr target, FakeFpsEngine engine, Point offset, bool cover = true)
     {
         this.target = target;
         this.engine = engine;
@@ -47,21 +47,21 @@ public sealed class FpsOverlayForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size((int)(124 / scale), (int)(30 / scale));
+        Size = new Size((int)(104 / scale), (int)(24 / scale));
 
-        if (cover) { BackColor = Color.Black; Opacity = 0.92; }
-        else { BackColor = Color.FromArgb(0, 0, 1); TransparencyKey = Color.FromArgb(0, 0, 1); }
+        BackColor = Color.Black;
+        Opacity = 0.80;
 
         label.AutoSize = false;
         label.Dock = DockStyle.Fill;
         label.TextAlign = ContentAlignment.MiddleLeft;
         label.ForeColor = Color.White;
-        label.BackColor = BackColor;
-        label.Font = new Font("Consolas", 13f / (float)scale, FontStyle.Bold);
-        label.Padding = new Padding((int)(4 / scale), 0, 0, 0);
+        label.BackColor = Color.Black;
+        label.Font = new Font("Segoe UI", 11f / (float)scale, FontStyle.Bold);
+        label.Padding = new Padding((int)(6 / scale), 0, 0, 0);
         Controls.Add(label);
 
-        tick.Interval = 250;
+        tick.Interval = 220;
         tick.Tick += OnTick;
     }
 
@@ -72,22 +72,23 @@ public sealed class FpsOverlayForm : Form
         if (!EmulatorWindows.IsAlive(target))
         {
             if (Visible) Hide();
+            return;
         }
-        else
+
+        if (!Visible) Show();
+
+        int v = engine.Next();
+        label.Text = v > 0 ? "FPS " + v : "FPS --";
+
+        if (GetWindowRect(target, out var r))
         {
-            if (!Visible) Show();
-
-            label.Text = $"FPS {engine.Next()}";
-
-            if (GetWindowRect(target, out var r))
-            {
-                Location = new Point((int)((r.Left + offset.X) / scale),
-                                     (int)((r.Bottom - offset.Y) / scale));
-                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
-            }
+            int x = r.Left + offset.X;
+            int y = r.Bottom - offset.Y - (int)(Height * scale);
+            Location = new Point((int)(x / scale), (int)(y / scale));
+            SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
         }
 
-        tick.Interval = 160 + jitter.Next(0, 220);
+        tick.Interval = 180 + jitter.Next(0, 120);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
