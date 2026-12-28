@@ -11,6 +11,7 @@ internal static class FridaFps
     private const string Package = "com.dts.freefireth";
     private const string Device = "127.0.0.1:5555";
     private const string Remote = "/data/local/tmp/frida-server";
+    private const string LogFile = "/data/local/tmp/frida.log";
 
     private static Process? runner;
     private static string? adb;
@@ -139,14 +140,15 @@ internal static class FridaFps
         string? onPath = WhichOnPath("frida.exe");
         if (onPath is not null) { fridaExe = onPath; return onPath; }
 
-        var roots = new List<string>();
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        roots.Add(Path.Combine(local, "Programs", "Python"));
-        roots.Add(Path.Combine(roaming, "Python"));
-        roots.Add(Path.Combine(local, "Microsoft", "WindowsApps"));
 
-        foreach (string root in roots)
+        foreach (string root in new[]
+        {
+            Path.Combine(local, "Programs", "Python"),
+            Path.Combine(roaming, "Python"),
+            Path.Combine(local, "Microsoft", "WindowsApps")
+        })
         {
             try
             {
@@ -163,7 +165,7 @@ internal static class FridaFps
         return null;
     }
 
-    // ---------------- one click setup ----------------
+    // ---------------- setup ----------------
 
     public static async Task<(bool ok, string msg)> SetupAsync(Action<string>? status)
     {
@@ -173,9 +175,9 @@ internal static class FridaFps
         if (FindFrida() is null)
         {
             status?.Invoke("Installing frida-tools...");
-            var pip = await Run(python, "-m pip install --user --upgrade frida-tools", 300000);
+            await Run(python, "-m pip install --user --upgrade frida-tools", 300000);
             if (FindFrida() is null)
-                return (false, "frida-tools install failed. Run this by hand: " + python + " -m pip install --user frida-tools");
+                return (false, "frida-tools install failed. Run by hand: " + python + " -m pip install --user frida-tools");
         }
 
         status?.Invoke("Looking for adb...");
@@ -187,8 +189,9 @@ internal static class FridaFps
         var (rooted, rootMsg) = await EmulatorRoot.EnsureRootAsync(adbPath, status);
         if (!rooted) return (false, rootMsg);
 
-        status?.Invoke("Preparing frida-server...");
-        string? server = await EnsureServerAsync(status);
+        status?.Invoke("Checking frida-server...");
+        string arch = (await RunS(adbPath, "shell uname -m", 6000)).output.Trim();
+        string? server = await EnsureServerAsync(arch, status);
         if (server is null) return (false, "frida-server download failed");
 
         return (true, "Ready. Turn the toggle on.");
@@ -204,24 +207,23 @@ internal static class FridaFps
         return v.Length > 0 && char.IsDigit(v[0]) ? v : null;
     }
 
-    private static async Task<string?> EnsureServerAsync(Action<string>? status)
+    private static async Task<string?> EnsureServerAsync(string arch, Action<string>? status)
     {
         string? version = await ServerVersionAsync();
         if (version is null) return null;
 
+        string abi = arch.Contains("aarch64") || arch.Contains("arm64") ? "android-arm64" : "android-x86_64";
+
         string bundled = Path.Combine(AppContext.BaseDirectory, "Tools", "frida-server-" + version);
         if (File.Exists(bundled)) return bundled;
 
-        string plain = Path.Combine(AppContext.BaseDirectory, "Tools", "frida-server");
-        if (File.Exists(plain)) return plain;
-
-        string cache = Path.Combine(CacheDir, "frida-server-" + version);
+        string cache = Path.Combine(CacheDir, "frida-server-" + version + "-" + abi);
         if (File.Exists(cache)) return cache;
 
         try
         {
             string url = "https://github.com/frida/frida/releases/download/" + version +
-                         "/frida-server-" + version + "-android-x86_64.xz";
+                         "/frida-server-" + version + "-" + abi + ".xz";
 
             status?.Invoke("Downloading frida-server " + version + "...");
 
@@ -271,24 +273,56 @@ internal static class FridaFps
             su = "su";
         }
 
-        string? server = await EnsureServerAsync(status);
+        string arch = (await RunS(adbPath, "shell uname -m", 6000)).output.Trim();
+        if (arch.Length > 0 && !arch.Contains("x86") && !arch.Contains("arm"))
+            return (false, "unknown emulator CPU: " + arch);
+
+        string? version = await ServerVersionAsync();
+        if (version is null) return (false, "frida-tools broken - reinstall");
+
+        string? server = await EnsureServerAsync(arch, status);
         if (server is null) return (false, "frida-server download failed");
 
+        string devVer = (await RunS(adbPath, "shell cat " + Remote + ".ver", 5000)).output.Trim();
         var ls = await RunS(adbPath, "shell \"ls " + Remote + "\"", 8000);
-        if (!ls.output.Contains("frida-server"))
+        bool needPush = devVer != version || !ls.output.Contains("frida-server");
+
+        if (needPush)
         {
+            status?.Invoke("Pushing frida-server...");
+            await RunS(adbPath, "shell \"" + su + " -c 'pkill -f frida-server'\"", 8000);
+            await Task.Delay(400);
+
             var push = await RunS(adbPath, "push \"" + server + "\" " + Remote, 180000);
-            if (push.code != 0) return (false, "push failed");
-            await RunS(adbPath, "shell chmod 755 " + Remote, 8000);
+            if (push.code != 0) return (false, "push failed - is the emulator rooted?");
+
+            await RunS(adbPath, "shell \"" + su + " -c 'chmod 755 " + Remote + "'\"", 8000);
+            await RunS(adbPath, "shell \"echo " + version + " > " + Remote + ".ver\"", 5000);
         }
 
+        status?.Invoke("Starting frida-server...");
         await RunS(adbPath, "shell \"" + su + " -c 'pkill -f frida-server'\"", 8000);
-        await RunS(adbPath, "shell \"" + su + " -c 'nohup " + Remote + " >/dev/null 2>&1 &'\"", 8000);
-        await RunS(adbPath, "forward tcp:27042 tcp:27042", 8000);
-        await Task.Delay(1500);
+        await Task.Delay(500);
 
-        var ps = await RunS(adbPath, "shell \"ps -A | grep frida-server\"", 8000);
-        if (!ps.output.Contains("frida-server")) return (false, "server not running");
+        string start = "setsid " + Remote + " >" + LogFile + " 2>&1 < /dev/null &";
+        await RunS(adbPath, "shell \"" + su + " -c '" + start + "'\"", 10000);
+
+        bool up = false;
+        for (int i = 0; i < 10 && !up; i++)
+        {
+            await Task.Delay(700);
+            var pid = await RunS(adbPath, "shell pidof frida-server", 4000);
+            if (pid.output.Trim().Length > 0) up = true;
+        }
+
+        if (!up)
+        {
+            string tail = (await RunS(adbPath, "shell cat " + LogFile, 6000)).output.Trim();
+            if (tail.Length > 140) tail = tail.Substring(tail.Length - 140);
+            return (false, tail.Length > 0 ? "server died: " + tail : "server not running");
+        }
+
+        await RunS(adbPath, "forward tcp:27042 tcp:27042", 8000);
 
         string template = ScriptTemplate;
         if (template.Length == 0) return (false, "Tools/fps.js missing");
@@ -297,6 +331,7 @@ internal static class FridaFps
         await File.WriteAllTextAsync(script,
             template.Replace("__FACTOR__", factor.ToString("0.#", CultureInfo.InvariantCulture)));
 
+        status?.Invoke("Attaching to the game...");
         bool ok = await Launch(frida, " -n " + Package, script);
         if (!ok) ok = await Launch(frida, " -f " + Package, script);
 
