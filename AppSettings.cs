@@ -46,6 +46,7 @@ internal sealed class AppSettings
     public int AimDpi { get; set; } = 800;
     public int AimCm360 { get; set; } = 25;
     public int AimK { get; set; } = 2000000;
+    public bool FakeFpsHook { get; set; } = true;
 
     public void AddLog(string message)
     {
