@@ -4,7 +4,7 @@ namespace ZufeiBooster.Overlay;
 
 public enum FakeFpsMode { Off, Synthetic, Scale }
 
-/// <summary>Realistic FPS value generator: ramp-in, jitter, micro-stutter, clamp.</summary>
+/// <summary>FPS value generator: ramp-in, jitter, micro-stutter, clamp.</summary>
 public sealed class FakeFpsEngine
 {
     private readonly Random rng = new();
@@ -20,10 +20,10 @@ public sealed class FakeFpsEngine
     public void Start(FakeFpsMode mode, int goal, Func<int>? realProvider = null, double mult = 1.25)
     {
         target = Math.Clamp(goal, 30, 480);
-        multiplier = Math.Clamp(mult, 1.0, 3.0);
+        multiplier = Math.Clamp(mult, 1.0, 20.0);
         realFps = realProvider;
         Mode = mode;
-        value = target * 0.55;
+        value = Math.Min(target * 0.55, 120);
         clock.Restart();
     }
 
@@ -40,19 +40,22 @@ public sealed class FakeFpsEngine
     {
         if (Mode == FakeFpsMode.Off) return 0;
 
-        double goal = target;
+        double fallback = Math.Clamp(60 * multiplier, 30, 480);
+        double goal = fallback;
+
         if (Mode == FakeFpsMode.Scale && realFps is not null)
         {
             int real = realFps();
-            goal = real <= 0 ? target : Math.Clamp(real * multiplier, target - 12, target + 4);
+            goal = real <= 0 ? fallback : Math.Clamp(real * multiplier, 20, 480);
         }
 
         double ramp = Math.Min(1.0, clock.Elapsed.TotalSeconds / 1.5);
         value += (goal - value) * (0.18 + rng.NextDouble() * 0.34) * ramp;
 
-        if (rng.NextDouble() < 0.09) value -= 2 + target * 0.015 + rng.NextDouble() * 3;
+        if (rng.NextDouble() < 0.09) value -= 2 + goal * 0.015 + rng.NextDouble() * 3;
 
         double floor = goal - Math.Max(6.0, goal * 0.05);
         value = Math.Clamp(value, floor, goal + 2);
-        return Current;    }
+        return Current;
+    }
 }
