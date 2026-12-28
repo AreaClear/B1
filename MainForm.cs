@@ -413,10 +413,10 @@ public sealed partial class MainForm : Form
             lt.MouseDown += DragWindow;
         }
 
-        // flush into the top-right corner, close button cut to the corner curve
-        var min = B(bar, "", 708, 0, 36, 30, () => WindowState = FormWindowState.Minimized);
+        // flush into the top-right corner
+        var min = B(bar, "", 700, 0, 40, 30, () => WindowState = FormWindowState.Minimized);
         min.Icon = "min";
-        var close = B(bar, "", 744, 0, 36, 30, CloseToTray);
+        var close = B(bar, "", 740, 0, 40, 30, CloseToTray);
         close.Icon = "close";
     }
 
