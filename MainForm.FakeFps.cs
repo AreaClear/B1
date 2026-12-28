@@ -14,7 +14,7 @@ public sealed partial class MainForm
     private readonly List<PillButton> factorButtons = new();
     private static readonly int[] Factors = { 3, 5, 8, 12 };
     private int fakeFactor = 8;
-    private int fakeOffX = 14, fakeOffY = 40;
+    private int fakeOffX = 8, fakeOffY = 8;
     private bool fakeBusy;
     private bool fakeStarting;
     private readonly System.Windows.Forms.Timer fakeWatch = new() { Interval = 6000 };
@@ -26,18 +26,18 @@ public sealed partial class MainForm
         fakeToggle = new Toggle { Location = new Point(14, 12), Size = new Size(44, 22) };
         fakeToggle.CheckedChanged += (_, _) => Safe(ToggleFakeFpsAsync);
         card.Controls.Add(fakeToggle);
-        L(card, "In-game FPS", 60, 15, 92, 16, 8, Theme.Text, true);
+        L(card, "FPS", 60, 15, 40, 16, 8, Theme.Text, true);
 
         for (int i = 0; i < Factors.Length; i++)
         {
             int f = Factors[i];
-            var b = new PillButton { Text = f + "x", Location = new Point(154 + i * 28, 12), Size = new Size(26, 22) };
+            var b = new PillButton { Text = f + "x", Location = new Point(100 + i * 28, 12), Size = new Size(26, 22) };
             b.Click += (_, _) => SetFactor(f);
             factorButtons.Add(b);
             card.Controls.Add(b);
         }
 
-        fakeHookToggle = new Toggle { Location = new Point(270, 12), Size = new Size(44, 22), Checked = settings.FakeFpsHook };
+        fakeHookToggle = new Toggle { Location = new Point(216, 12), Size = new Size(44, 22), Checked = settings.FakeFpsHook };
         fakeHookToggle.CheckedChanged += (_, _) =>
         {
             settings.FakeFpsHook = fakeHookToggle!.Checked;
@@ -45,9 +45,9 @@ public sealed partial class MainForm
             if (fakeFps.Mode != FakeFpsMode.Off) Safe(RestartFakeAsync);
         };
         card.Controls.Add(fakeHookToggle);
-        L(card, "Hook", 318, 15, 34, 16, 8, Theme.Muted);
+        L(card, "Hook", 264, 15, 34, 16, 8, Theme.Muted);
 
-        fakeOverlayToggle = new Toggle { Location = new Point(356, 12), Size = new Size(44, 22) };
+        fakeOverlayToggle = new Toggle { Location = new Point(302, 12), Size = new Size(44, 22) };
         fakeOverlayToggle.CheckedChanged += (_, _) =>
         {
             settings.FakeFpsOverlay = fakeOverlayToggle!.Checked;
@@ -55,17 +55,17 @@ public sealed partial class MainForm
             if (fakeFps.Mode != FakeFpsMode.Off) Safe(RestartFakeAsync);
         };
         card.Controls.Add(fakeOverlayToggle);
-        L(card, "Overlay", 404, 15, 48, 16, 8, Theme.Muted);
+        L(card, "Overlay", 350, 15, 48, 16, 8, Theme.Muted);
 
-        L(card, "Pos", 454, 15, 26, 16, 8, Theme.Muted);
-        AddNudge(card, "<", 484, 12, () => Nudge(-6, 0));
-        AddNudge(card, ">", 504, 12, () => Nudge(6, 0));
-        AddNudge(card, "^", 524, 12, () => Nudge(0, -4));
-        AddNudge(card, "v", 544, 12, () => Nudge(0, 4));
+        L(card, "Pos", 400, 15, 26, 16, 8, Theme.Muted);
+        AddNudge(card, "<", 430, 12, () => Nudge(-6, 0));
+        AddNudge(card, ">", 450, 12, () => Nudge(6, 0));
+        AddNudge(card, "^", 470, 12, () => Nudge(0, -4));
+        AddNudge(card, "v", 490, 12, () => Nudge(0, 4));
 
-        B(card, "Setup", 568, 12, 50, 22, () => Safe(RunFakeSetup));
+        B(card, "Setup", 516, 12, 50, 22, () => Safe(RunFakeSetup));
 
-        fakeStatus = L(card, "Off", 624, 15, 86, 16, 7.5f, Theme.Muted, true);
+        fakeStatus = L(card, "Off", 572, 15, 138, 16, 7.5f, Theme.Muted, true);
 
         fakeFactor = ClampFactor(settings.FakeFpsFactor);
         fakeOffX = Math.Clamp(settings.FakeFpsOffX, 0, 600);
