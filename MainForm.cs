@@ -17,7 +17,7 @@ public sealed partial class MainForm : Form
     private readonly AppSettings settings = AppSettings.Load();
     private readonly System.Windows.Forms.Timer monitor = new() { Interval = 1500 };
     private readonly System.Windows.Forms.Timer autoTimer = new() { Interval = 3000 };
-    private readonly System.Windows.Forms.Timer bgFx = new() { Interval = 55 };
+    private readonly System.Windows.Forms.Timer bgFx = new() { Interval = 60 };
     private readonly BoostEngine engine;
     private readonly ProcessMonitor procMonitor = new();
     private readonly FpsMonitor fps = new();
@@ -34,8 +34,15 @@ public sealed partial class MainForm : Form
     private bool autoBoosted, autoBusy;
     private bool quitting;
 
+    // title bar buttons
+    private Page? chromeBar;
+    private bool hoverMin, hoverClose, downMin, downClose;
+
+    // background particles
     private readonly List<(float x, float y, float vy, float size, int alpha)> embers = new();
+    private readonly List<(float x, float y, float vy, float sway, float size, int alpha)> snow = new();
     private float dragonPhase;
+    private double hue;
 
     private void QuitApp() { quitting = true; Close(); }
 
@@ -118,7 +125,6 @@ public sealed partial class MainForm : Form
 
     private static Size ScaledBase() => new(UiScale.S(780), UiScale.S(560));
 
-    // keeps the window smooth when many transparent controls repaint
     protected override CreateParams CreateParams
     {
         get
@@ -130,7 +136,7 @@ public sealed partial class MainForm : Form
     }
 
     // =====================================================================
-    //  Build / rebuild everything (used for first start, theme and size change)
+    //  Build
     // =====================================================================
 
     private void BuildAll()
@@ -202,7 +208,7 @@ public sealed partial class MainForm : Form
     }
 
     // =====================================================================
-    //  Background (gradient + soft glows + ember dragon on the limited theme)
+    //  Background
     // =====================================================================
 
     private void RebuildBackground()
@@ -239,6 +245,8 @@ public sealed partial class MainForm : Form
     {
         if (bgCache == null) RebuildBackground();
         e.Graphics.DrawImageUnscaled(bgCache!, 0, 0);
+
+        if (snow.Count > 0) DrawSnow(e.Graphics);
         if (Theme.IsDragon && embers.Count > 0) DragonArt.Embers(e.Graphics, embers);
     }
 
@@ -249,18 +257,23 @@ public sealed partial class MainForm : Form
         e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
     }
 
-    // ---------------- ember animation ----------------
+    private void DrawSnow(Graphics g)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        foreach (var s in snow)
+        {
+            using var b = new SolidBrush(Color.FromArgb(s.alpha, 235, 245, 255));
+            g.FillEllipse(b, s.x, s.y, s.size, s.size);
+        }
+    }
+
+    // ---------------- particle animation ----------------
 
     private void UpdateBgFx()
     {
-        if (!Theme.IsDragon)
-        {
-            bgFx.Stop();
-            embers.Clear();
-            return;
-        }
+        if (snow.Count == 0) SeedSnow();
 
-        if (embers.Count == 0)
+        if (Theme.IsDragon && embers.Count == 0)
             for (int i = 0; i < 44; i++)
                 embers.Add((Random.Shared.Next(Math.Max(1, ClientSize.Width)),
                             Random.Shared.Next(Math.Max(1, ClientSize.Height)),
@@ -268,29 +281,66 @@ public sealed partial class MainForm : Form
                             1f + (float)Random.Shared.NextDouble() * 2.4f,
                             28 + Random.Shared.Next(120)));
 
+        if (!Theme.IsDragon) embers.Clear();
+
         if (!bgFx.Enabled) bgFx.Start();
+    }
+
+    private void SeedSnow()
+    {
+        int w = Math.Max(1, ClientSize.Width), h = Math.Max(1, ClientSize.Height);
+        for (int i = 0; i < 70; i++)
+            snow.Add(((float)Random.Shared.NextDouble() * w,
+                      (float)Random.Shared.NextDouble() * h,
+                      0.35f + (float)Random.Shared.NextDouble() * 1.1f,
+                      (float)Random.Shared.NextDouble() * 1.6f + 0.4f,
+                      1f + (float)Random.Shared.NextDouble() * 2.2f,
+                      20 + Random.Shared.Next(70)));
     }
 
     private void StepBgFx()
     {
-        if (!Theme.IsDragon) return;
         int w = Math.Max(1, ClientSize.Width), h = Math.Max(1, ClientSize.Height);
 
-        for (int i = 0; i < embers.Count; i++)
+        for (int i = 0; i < snow.Count; i++)
         {
-            var e = embers[i];
-            e.y -= e.vy;
-            e.x += (float)Math.Sin((e.y + i * 40) * 0.02) * 0.6f;
-            if (e.y < -6) { e.y = h + 6; e.x = Random.Shared.Next(w); }
-            embers[i] = e;
+            var s = snow[i];
+            s.y += s.vy;
+            s.x += (float)Math.Sin((s.y + i * 30) * 0.015) * s.sway * 0.35f;
+
+            if (s.y > h + 6) { s.y = -6; s.x = Random.Shared.Next(w); }
+            if (s.x < -6) s.x = w + 6;
+            if (s.x > w + 6) s.x = -6;
+
+            snow[i] = s;
         }
 
-        dragonPhase += 0.012f;
+        if (Theme.IsDragon)
+        {
+            for (int i = 0; i < embers.Count; i++)
+            {
+                var e = embers[i];
+                e.y -= e.vy;
+                e.x += (float)Math.Sin((e.y + i * 40) * 0.02) * 0.6f;
+                if (e.y < -6) { e.y = h + 6; e.x = Random.Shared.Next(w); }
+                embers[i] = e;
+            }
+            dragonPhase += 0.012f;
+        }
+
+        if (Theme.IsRgb)
+        {
+            hue += 0.007;
+            Theme.Accent = Theme.Hue(hue, 0.85f, 0.95f);
+            Theme.AccentHi = Theme.Hue(hue + 0.05, 0.65f, 1f);
+            Theme.Border = Theme.Hue(hue, 0.45f, 0.32f);
+        }
+
         Invalidate(true);
     }
 
     // =====================================================================
-    //  Helpers used by every page (base 100% coordinates)
+    //  Helpers
     // =====================================================================
 
     private static Label L(Control parent, string text, int x, int y, int w, int h,
@@ -367,7 +417,7 @@ public sealed partial class MainForm : Form
     }
 
     // =====================================================================
-    //  Title bar + navigation
+    //  Title bar
     // =====================================================================
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -380,11 +430,20 @@ public sealed partial class MainForm : Form
         SendMessage(Handle, 0xA1, 2, 0); // WM_NCLBUTTONDOWN, HTCAPTION
     }
 
+    private Rectangle MinRect => new(Width - 80, 0, 40, 30);
+    private Rectangle CloseRect => new(Width - 40, 0, 40, 30);
+
     private void BuildChrome()
     {
         var bar = new Page { Location = new Point(0, 0), Size = new Size(780, 40) };
         Controls.Add(bar);
-        bar.MouseDown += DragWindow;
+        chromeBar = bar;
+
+        bar.MouseDown += ChromeDown;
+        bar.MouseUp += ChromeUp;
+        bar.MouseMove += ChromeMove;
+        bar.MouseLeave += (_, _) => { hoverMin = hoverClose = false; bar.Cursor = Cursors.Default; bar.Invalidate(); };
+        bar.Paint += ChromePaint;
 
         var badge = new Card
         {
@@ -395,7 +454,7 @@ public sealed partial class MainForm : Form
         var bl = L(badge, "FREE · NOT FOR SALE", 0, 0, 110, 22, 7, Theme.Good, true, ContentAlignment.MiddleCenter);
         bl.MouseDown += DragWindow;
 
-        var title = L(bar, AppName, 0, 8, 780, 24, 9.5f, Theme.Muted, true, ContentAlignment.MiddleCenter);
+        var title = L(bar, AppName, 120, 8, 540, 24, 9.5f, Theme.Muted, true, ContentAlignment.MiddleCenter);
         var credit = L(bar, Creator, 130, 10, 220, 20, 9f, Theme.Muted, false, ContentAlignment.MiddleLeft);
         credit.Font = Theme.F(9.5f, FontStyle.Bold);
         credit.MouseDown += DragWindow;
@@ -412,13 +471,107 @@ public sealed partial class MainForm : Form
             var lt = L(le, "LIMITED EDITION", 0, 0, 124, 22, 6.5f, Theme.AccentHi, true, ContentAlignment.MiddleCenter);
             lt.MouseDown += DragWindow;
         }
-
-        // flush into the top-right corner
-        var min = B(bar, "", 700, 0, 40, 30, () => WindowState = FormWindowState.Minimized);
-        min.Icon = "min";
-        var close = B(bar, "", 740, 0, 40, 30, CloseToTray);
-        close.Icon = "close";
     }
+
+    private void ChromeDown(object? s, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+
+        if (CloseRect.Contains(e.Location)) { downClose = true; chromeBar?.Invalidate(); return; }
+        if (MinRect.Contains(e.Location)) { downMin = true; chromeBar?.Invalidate(); return; }
+
+        DragWindow(s, e);
+    }
+
+    private void ChromeUp(object? s, MouseEventArgs e)
+    {
+        if (downClose)
+        {
+            downClose = false;
+            if (CloseRect.Contains(e.Location)) CloseToTray();
+            chromeBar?.Invalidate();
+            return;
+        }
+
+        if (downMin)
+        {
+            downMin = false;
+            if (MinRect.Contains(e.Location)) WindowState = FormWindowState.Minimized;
+            chromeBar?.Invalidate();
+        }
+    }
+
+    private void ChromeMove(object? s, MouseEventArgs e)
+    {
+        bool onClose = CloseRect.Contains(e.Location);
+        bool onMin = MinRect.Contains(e.Location);
+        if (onClose == hoverClose && onMin == hoverMin) return;
+
+        hoverClose = onClose;
+        hoverMin = onMin;
+        if (chromeBar != null) chromeBar.Cursor = (onClose || onMin) ? Cursors.Hand : Cursors.Default;
+        chromeBar?.Invalidate();
+    }
+
+    private void ChromePaint(object? s, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        DrawChromeButton(g, MinRect, false, hoverMin, downMin);
+        DrawChromeButton(g, CloseRect, true, hoverClose, downClose);
+    }
+
+    private static void DrawChromeButton(Graphics g, Rectangle r, bool isClose, bool hover, bool down)
+    {
+        Color fill = isClose
+            ? (down ? Color.FromArgb(235, 205, 44, 56) : hover ? Color.FromArgb(205, 198, 42, 54) : Color.FromArgb(30, 255, 255, 255))
+            : (down ? Color.FromArgb(85, 255, 255, 255) : hover ? Color.FromArgb(48, 255, 255, 255) : Color.FromArgb(30, 255, 255, 255));
+
+        using (var b = new SolidBrush(fill))
+        {
+            if (isClose) g.FillPolygon(b, CornerShape(r, 16));
+            else g.FillRectangle(b, r);
+        }
+
+        using var pen = new Pen(Color.White, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+
+        if (isClose)
+        {
+            g.DrawLine(pen, cx - 5f, cy - 5f, cx + 5f, cy + 5f);
+            g.DrawLine(pen, cx + 5f, cy - 5f, cx - 5f, cy + 5f);
+        }
+        else
+        {
+            g.DrawLine(pen, cx - 6f, cy, cx + 6f, cy);
+        }
+    }
+
+    private static PointF[] CornerShape(Rectangle r, int radius)
+    {
+        var pts = new List<PointF>
+        {
+            new(r.Left, r.Top),
+            new(r.Right - radius, r.Top)
+        };
+
+        for (int i = 1; i <= 6; i++)
+        {
+            double a = Math.PI / 2 * i / 6;
+            pts.Add(new PointF(
+                (float)(r.Right - radius + radius * Math.Sin(a)),
+                (float)(r.Top + radius - radius * Math.Cos(a))));
+        }
+
+        pts.Add(new PointF(r.Right, r.Bottom));
+        pts.Add(new PointF(r.Left, r.Bottom));
+        return pts.ToArray();
+    }
+
+    // =====================================================================
+    //  Navigation
+    // =====================================================================
 
     private static readonly string[] NavIcons = { "home", "hardware", "cleanup", "settings", "monitor", "report", "startup", "aim" };
     private static readonly string[] NavNames = { "Home", "Hardware", "Cleanup", "Settings", "Monitor", "Report", "Startup", "AimLab" };
@@ -446,7 +599,6 @@ public sealed partial class MainForm : Form
         }
     }
 
-    /// <summary>Selected tab expands with its name, others show only the icon. Works at any size.</summary>
     private void LayoutNav()
     {
         if (navCard == null || navButtons[0] == null) return;
@@ -508,7 +660,7 @@ public sealed partial class MainForm : Form
     }
 
     // =====================================================================
-    //  Tray icon + auto boost
+    //  Tray + auto boost
     // =====================================================================
 
     private void SetupTray()
@@ -613,7 +765,6 @@ public sealed partial class MainForm : Form
             int ram = (int)Math.Clamp(mem.load, 0, 100);
             var drive = SysInfo.SystemDrive();
 
-            // home
             homeCpuRing.Animate(cpu);
             homeRamRing.Animate(ram);
             homeRamText.Text = $"RAM · {mem.available / 1073741824d:0.0} GB free";
@@ -621,7 +772,6 @@ public sealed partial class MainForm : Form
             homeSpark.Add(1, ram);
             if (currentPage == PgHome) homeSpark.Redraw();
 
-            // hardware
             hwCpuLoad.Text = $"{cpu}%";
             hwCpuBar.Value = cpu;
             hwRamBar.Value = ram;
